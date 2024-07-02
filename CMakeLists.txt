@@ -142,8 +142,22 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux")
   endif()
 endif()
 
-# must do add_compile_options() before add_library() and add_executable() see
-# https://stackoverflow.com/questions/40516794/cmake-not-applying-compile-option-using-add-compile-options
+find_package(PkgConfig REQUIRED)
+if(DEBIAN_BUILD)
+  pkg_check_modules(SECUTILS REQUIRED security-utilities)
+else()
+  set(SECUTILS_LIBRARIES security-utilities::library)
+endif()
+
+if(DEFINED ENV{SECUTILS_USE_UTA})
+  target_link_libraries(cmpClient uta)
+  target_link_directories(cmpClient PRIVATE /usr/local/lib)
+# set(CMAKE_INSTALL_RPATH "/usr/local/lib")
+endif()
+if(DEFINED ENV{SECUTILS_NO_TLS})
+  add_compile_definitions(SECUTILS_NO_TLS=1)
+endif()
+
 if(DEFINED ENV{NDEBUG} OR NOT CMAKE_BUILD_TYPE MATCHES Debug)
   set(CMAKE_BUILD_TYPE Release  # automatically leads to CFLAGS += -DNDEBUG -O3
       CACHE STRING "Choose the type of build." FORCE)
@@ -199,7 +213,7 @@ add_executable(cmpClient
 
 target_link_libraries(cmpClient
   ${LIBGENCMP_NAME}
-  security-utilities::library
+  ${SECUTILS_LIBRARIES}
   $<$<BOOL:${USE_LIBCMP}>:cmp>
   # important: libcmp before libcrypto such that its contents are preferred
   OpenSSL::Crypto
@@ -213,7 +227,7 @@ endif()
 endif(NOT DEFINED GENCMP_NO_CLI)
 
 target_link_libraries(${LIBGENCMP_NAME}
-  $<$<NOT:$<BOOL:${GENCMP_NO_SECUTILS}>>:security-utilities::library>
+  $<$<NOT:$<BOOL:${GENCMP_NO_SECUTILS}>>:${SECUTILS_LIBRARIES}>
   $<$<BOOL:${USE_LIBCMP}>:cmp>
   # important: libcmp before libcrypto such that its contents are preferred
   OpenSSL::Crypto
@@ -229,7 +243,7 @@ set_target_properties(${LIBGENCMP_NAME} PROPERTIES
   PUBLIC_HEADER "${INC_PUBLIC_HDRS}"
 )
 
-find_package(Git)
+#find_package(Git)
 if(GIT_FOUND)
   # add --progress if the tool supports it
   execute_process(COMMAND ${CMAKE_COMMAND} -E env LC_ALL=C ${GIT_EXECUTABLE} --help submodule
@@ -278,14 +292,16 @@ if(DEFINED ENV{ROOTFS})
 endif()
 include(GNUInstallDirs) # CMAKE_INSTALL_PREFIX must be set before
 
-install(FILES doc/Generic_CMP_client_API.pdf
-  DESTINATION ${CMAKE_INSTALL_DOCDIR}-dev
-  COMPONENT dev
-  )
+if(NOT DEBIAN_BUILD)
+  install(FILES ${PROJECT_SOURCE_DIR}/doc/Generic_CMP_client_API.pdf
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}-dev
+    COMPONENT dev
+    )
 
 if(NOT DEFINED GENCMP_NO_CLI)
 include(./Pod2Man)
 POD2MAN("${CMAKE_CURRENT_SOURCE_DIR}/doc" cmpClient 1 "${CMAKE_INSTALL_MANDIR}" bin)
+endif()
 endif()
 
 install(TARGETS ${LIBGENCMP_NAME}
@@ -372,6 +388,7 @@ if(NOT TARGET clean_all)
  )
  endif()
 
+if(NOT DEBIAN_BUILD)
 # generate Debian etc. packages using CPack, relying on installation defined above
 if(NOT DEFINED CPACK_PACKAGE_NAME)
 
@@ -551,7 +568,7 @@ if(NOT TARGET ${EXT})
 endif()
 
 endif(NOT DEFINED CPACK_PACKAGE_NAME)
-
+endif(NOT DEBIAN_BUILD)
 
 # submodules
 
@@ -559,7 +576,7 @@ macro(add_clean_target dir)
   add_custom_target(clean-${dir} COMMAND ${CMAKE_MAKE_PROGRAM} clean WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${dir})
 endmacro(add_clean_target)
 
-if(NOT YOCTO_BUILD)
+if(NOT DEBIAN_BUILD)
 
   # find_package(secutils ${CPACK_PACKAGE_VERSION})
   if(NOT DEFINED GENCMP_NO_SECUTILS AND NOT secutils_FOUND)
